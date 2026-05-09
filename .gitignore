@@ -64,6 +64,16 @@ CLAUDE.md
 *.key
 *.crt
 
+# Worktrees
+.worktrees/
+
 # Backup files
 *.bak
 *.backup
+.ai/CHECKLIST.md
+CHANGELOG.md
+PROJECT_STATUS.md
+TODO.md
+.ai/DECISIONS.md
+.ai/PROJECT_MEMORY.json
+.ai/SESSION_HANDOFF.md
