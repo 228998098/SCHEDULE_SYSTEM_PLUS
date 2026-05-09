@@ -1,26 +1,39 @@
 # Checklist
 
-## 新会话启动
-- [ ] 读取 `.ai/PROJECT_MEMORY.json`
+## 新 session 启动（硬性约束 · 不可跳过）
+
+- [ ] 读取 `.trae/rules/continuity-state-enforcement.md`
 - [ ] 读取 `.ai/SESSION_HANDOFF.md`
-- [ ] 检查 `git status`
-- [ ] 复杂任务：先创建 task_plan.md / findings.md / progress.md（planning-with-files）
+- [ ] 读取 `PROJECT_STATUS.md` 和 `TODO.md`
+- [ ] 读取 `.ai/PROJECT_MEMORY.json`
+- [ ] `cd .worktrees/phase1-foundation`
+- [ ] `git status` 检查有无未提交修改
+- [ ] `flutter analyze` 验证项目状态
+- [ ] **以上全绿才能动手**
 
-## 编码前
-- [ ] 检查是否有匹配的 skill
-- [ ] 前端界面：加载 frontend-design + ui-ux-pro-max
-- [ ] 功能需求：先用 brainstorming skill 分析
-- [ ] 新功能/修复：先用 test-driven-development
-- [ ] 多步骤任务（3+ 步）：必须用 planning-with-files
-- [ ] 批量自动化任务：用 ralph 设置循环执行
+## 每次修改后
+- [ ] `flutter analyze` — 0 issue
+- [ ] 如有新增/修改测试：`flutter test`
+- [ ] 如有新增文件：`git add` + `git commit`
 
-## 编码后
-- [ ] 运行验证命令（verification-before-completion）
-- [ ] 更新 TODO.md
-- [ ] 更新 CHANGELOG.md
+## 每个 Phase 结束时
+- [ ] `flutter analyze` 全绿
+- [ ] `flutter test` 全绿
+- [ ] `flutter build windows --release` 构建成功
+- [ ] 更新 `.ai/PROJECT_MEMORY.json`
 - [ ] 更新 `.ai/SESSION_HANDOFF.md`
+- [ ] 更新 `PROJECT_STATUS.md`
+- [ ] 更新 `TODO.md`
 
 ## 安全
-- [ ] 不提交密钥/密码
-- [ ] 不删除用户内容
-- [ ] 先读后写连续性文件
+- [ ] 绝不提交 secrets 或 keys
+- [ ] `git diff` 审查后再 commit
+- [ ] 不 push 除非明确要求
+
+## 回合结束前自检（硬性约束）
+
+- [ ] `PROJECT_MEMORY.json` `lastUpdated` 为当前日期
+- [ ] `SESSION_HANDOFF.md` 已反映本轮所有改动
+- [ ] `TODO.md` 已反映当前进度
+- [ ] 如有 Git 提交，提交信息与改动一致
+- [ ] **缺任何一项，不结束回合**

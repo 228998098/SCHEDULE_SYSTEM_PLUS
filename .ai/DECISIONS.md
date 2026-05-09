@@ -1,21 +1,37 @@
-# Decisions
+# Architecture Decisions
 
-## D-001: 选用 superpowers-zh 技能框架
-- **日期**: 2026-05-09
-- **原因**: 提供中文开发工作流的 20 个 AI 技能，覆盖需求分析、代码审查、Git 工作流、测试驱动开发等
-- **影响**: AI 助手在开发中会遵循 skill 引导流程，提升代码质量和开发效率
+## DEC-001: 选择 Clean Architecture 分层
+**日期**: 2026-05-10  
+**决定**: 采用 presentation / domain / data / core 四层 Clean Architecture  
+**原因**: 旧项目已验证该架构可行；domain 层保持纯 Dart 不依赖框架，方便测试和未来扩展  
+**影响**: 所有功能必须遵循依赖方向：presentation → domain ← data
 
-## D-002: 选用 ui-ux-pro-max + frontend-design 双 skill 组合
-- **日期**: 2026-05-09
-- **原因**: 前端界面开发需要审美方向（frontend-design）和设计系统实现（ui-ux-pro-max）两个维度的配合
-- **影响**: 所有前端界面开发必须先加载这两个 skill，确保设计质量和实现一致性
+## DEC-002: Repository 接口双实现预留
+**日期**: 2026-05-10  
+**决定**: Repository 接口定义在 domain 层，data 层实现 SQLite，未来可新增 HTTP 实现  
+**原因**: 当前只做桌面端 SQLite，但设计上不锁死，未来加 Web 服务端时数据层切换零成本  
+**影响**: 每个 Repository 都有 abstract 接口 + 一个 Impl
 
-## D-003: 选用 planning-with-files 文件化任务规划
-- **日期**: 2026-05-09
-- **原因**: 实现 Manus AI 的上下文工程模式，用持久化 Markdown 文件（task_plan.md / findings.md / progress.md）替代易失的上下文窗口，防止目标漂移和错误重复
-- **影响**: 所有多步骤任务必须先创建 task_plan.md 文件
+## DEC-003: OLED Command Center 暗色主题
+**日期**: 2026-05-10  
+**决定**: 从浅色海军蓝改为纯黑 OLED 暗色主题（#0A0A0A 背景 + #00B4D8 青蓝霓虹）  
+**原因**: ui-ux-pro-max 推荐 + frontend-design 倾向于暗色数据面板，更符合「指挥中心」概念  
+**影响**: 所有后续页面和组件沿用此暗色体系
 
-## D-004: 选用 ralph 自主化编码循环
-- **日期**: 2026-05-09
-- **原因**: 实现 AI 自主编码循环，支持 prototype（快速原型）和 production（全质量）两种模式，适用于批量任务和离开键盘自动编码
-- **影响**: 批量开发任务可使用 ralph 配置文件进行循环执行和自动提交
+## DEC-004: JetBrains Mono + IBM Plex Sans 字体
+**日期**: 2026-05-10  
+**决定**: 使用 google_fonts 包运行时加载 JetBrains Mono（标题/数据）+ IBM Plex Sans（正文）  
+**原因**: ui-ux-pro-max 推荐 Developer Mono 搭配；JetBrains Mono 等宽数字优于 Fira Code  
+**影响**: 首次运行需要网络下载字体（google_fonts 自动缓存）
+
+## DEC-005: 五层排班算法
+**日期**: 2026-05-10  
+**决定**: 排班引擎分五层递进：数据准备 → 固定分配 → 贪心填充 → 回溯冲突 → 极限兜底  
+**原因**: 保证「哨位必须填满」的硬约束在任何极端情况下都能满足  
+**影响**: 排班服务在 domain 层实现，纯业务逻辑，可独立测试
+
+## DEC-006: 多 Agent 并行 Phase 3
+**日期**: 2026-05-10  
+**决定**: Phase 3 UI 页面拆为 3 个独立子阶段（3a/3b/3c），可由 3 个 Agent 并行执行  
+**原因**: 3 个子阶段互相无文件依赖，可最大化并行效率  
+**影响**: 实现计划 Phase 3 标注为 3 并行

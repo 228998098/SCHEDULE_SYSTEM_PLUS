@@ -39,9 +39,11 @@
     "lib/presentation/pages/dashboard_page.dart",
     "docs/superpowers/specs/2026-05-10-schedule-system-plus-design.md",
     "docs/superpowers/plans/2026-05-10-schedule-system-plus-implementation.md",
+    ".trae/rules/continuity-state-enforcement.md",
     "test/widget_test.dart"
   ],
   "newSessionProtocol": [
+    "读取 .trae/rules/continuity-state-enforcement.md（硬性约束）",
     "读取 .ai/SESSION_HANDOFF.md",
     "读取 PROJECT_STATUS.md",
     "读取 TODO.md",
