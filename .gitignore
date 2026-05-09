@@ -1,0 +1,69 @@
+# Dependencies
+node_modules/
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# Build outputs
+dist/
+build/
+out/
+*.log
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# IDE and editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+logs/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Testing
+coverage/
+.nyc_output/
+
+# Transpiled files
+*.js
+*.js.map
+!*.config.js
+!*.cjs
+!*.mjs
+
+# TypeScript
+*.tsbuildinfo
+
+# Cache
+.cache/
+.parcel-cache/
+.eslintcache
+
+# AI tools (Trae/Claude skills - local configuration)
+.trae/
+.claude/
+CLAUDE.md
+
+# Production
+*.local
+
+# Security
+*.pem
+*.key
+*.crt
+
+# Backup files
+*.bak
+*.backup
