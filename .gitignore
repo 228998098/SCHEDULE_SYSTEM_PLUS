@@ -1,79 +1,60 @@
-# Dependencies
-node_modules/
-package-lock.json
-yarn.lock
-pnpm-lock.yaml
-
-# Build outputs
-dist/
+# --- Flutter / Dart ---
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
 build/
-out/
-*.log
 
-# Environment variables
-.env
-.env.local
-.env.*.local
-
-# IDE and editor
+# --- IDE / Editor ---
 .vscode/
 .idea/
 *.swp
 *.swo
 *~
+*.iml
+.ipr
+.iws
+.project
+.classpath
+.settings/
 
-# OS files
+# --- OS ---
 .DS_Store
 Thumbs.db
+$RECYCLE.BIN/
+Desktop.ini
 
-# Logs
-logs/
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-
-# Testing
-coverage/
-.nyc_output/
-
-# Transpiled files
-*.js
-*.js.map
-!*.config.js
-!*.cjs
-!*.mjs
-
-# TypeScript
-*.tsbuildinfo
-
-# Cache
-.cache/
-.parcel-cache/
-.eslintcache
-
-# AI tools (Trae/Claude skills - local configuration)
+# --- AI / IDE Config ---
 .trae/
 .claude/
 CLAUDE.md
+.agents/
+.opencode/
+.superpowers/
+.ai/findings.md
+.ai/progress.md
+.ai/task_plan.md
 
-# Production
-*.local
+# --- Git Worktrees ---
+.worktrees/
 
-# Security
+# --- Logs / Cache ---
+*.log
+logs/
+.cache/
+.eslintcache
+
+# --- Coverage ---
+coverage/
+.nyc_output/
+
+# --- Security ---
 *.pem
 *.key
 *.crt
+*.p12
+*.pfx
 
-# Worktrees
-.worktrees/
-
-# Backup files
+# --- Misc ---
 *.bak
 *.backup
-.ai/CHECKLIST.md
-CHANGELOG.md
-PROJECT_STATUS.md
-TODO.md
-.ai/DECISIONS.md
-.ai/PROJECT_MEMORY.json
-.ai/SESSION_HANDOFF.md
