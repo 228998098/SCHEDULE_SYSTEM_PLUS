@@ -6,6 +6,7 @@ import '../../presentation/pages/today_duty_page.dart';
 import '../../presentation/pages/scheduling_page.dart';
 import '../../presentation/pages/personnel_page.dart';
 import '../../presentation/pages/posts_page.dart';
+import '../../presentation/pages/rotation_pool_page.dart';
 import '../../presentation/pages/statistics_page.dart';
 import '../../presentation/pages/settings_page.dart';
 
@@ -53,6 +54,12 @@ class AppRouter {
             name: 'posts',
             pageBuilder: (context, state) =>
                 const NoTransitionPage(child: PostsPage()),
+          ),
+          GoRoute(
+            path: '/rotation-pool',
+            name: 'rotation-pool',
+            pageBuilder: (context, state) =>
+                const NoTransitionPage(child: RotationPoolPage()),
           ),
           GoRoute(
             path: '/statistics',

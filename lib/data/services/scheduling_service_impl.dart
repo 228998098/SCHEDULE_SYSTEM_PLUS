@@ -2,10 +2,12 @@ import 'package:flutter/foundation.dart';
 import '../../domain/entities/enums.dart';
 import '../../domain/entities/personnel.dart';
 import '../../domain/entities/post.dart';
+import '../../domain/entities/rotation_pool.dart';
 import '../../domain/entities/schedule.dart';
 import '../../domain/entities/scheduling_rules.dart';
 import '../../domain/repositories/personnel_repository.dart';
 import '../../domain/repositories/post_repository.dart';
+import '../../domain/repositories/rotation_pool_repository.dart';
 import '../../domain/repositories/rules_repository.dart';
 import '../../domain/repositories/schedule_repository.dart';
 import '../../domain/services/conflict_detector.dart';
@@ -19,6 +21,8 @@ class _ShiftSlot {
   final int requiredPersonnel;
   final bool isDayShift;
   final bool isRequired;
+  final double saturdayBonusMultiplier;
+  final double sundayBonusMultiplier;
 
   const _ShiftSlot({
     required this.postId,
@@ -27,6 +31,8 @@ class _ShiftSlot {
     required this.requiredPersonnel,
     required this.isDayShift,
     this.isRequired = true,
+    this.saturdayBonusMultiplier = 1.2,
+    this.sundayBonusMultiplier = 1.5,
   });
 
   DateTime get date {
@@ -34,16 +40,24 @@ class _ShiftSlot {
   }
 
   double get scoreValue {
+    double baseScore;
+
     if (!isDayShift) {
       final hasDawn =
           startTime.hour < 6 || (startTime.hour == 6 && startTime.minute == 0);
-      return hasDawn ? 3.25 : 2.5;
+      baseScore = hasDawn ? 3.25 : 2.5;
+    } else {
+      final hasLunch = startTime.hour >= 11 &&
+          startTime.hour < 14 &&
+          endTime.hour >= 11 &&
+          endTime.hour <= 18;
+      baseScore = hasLunch ? 1.5 : 1.0;
     }
-    final hasLunch = startTime.hour >= 11 &&
-        startTime.hour < 14 &&
-        endTime.hour >= 11 &&
-        endTime.hour <= 18;
-    return hasLunch ? 1.5 : 1.0;
+
+    final weekday = date.weekday;
+    if (weekday == DateTime.saturday) return baseScore * saturdayBonusMultiplier;
+    if (weekday == DateTime.sunday) return baseScore * sundayBonusMultiplier;
+    return baseScore;
   }
 }
 
@@ -54,6 +68,7 @@ class SchedulingServiceImpl implements SchedulingService {
   final RulesRepository _rulesRepo;
   final FairnessCalculator _calculator;
   final ConflictDetector _conflictDetector;
+  final RotationPoolRepository? _rotationPoolRepo;
 
   SchedulingServiceImpl({
     required PersonnelRepository personnelRepo,
@@ -62,12 +77,18 @@ class SchedulingServiceImpl implements SchedulingService {
     required RulesRepository rulesRepo,
     required ConflictDetector conflictDetector,
     FairnessCalculator? calculator,
+    RotationPoolRepository? rotationPoolRepo,
   })  : _personnelRepo = personnelRepo,
         _postRepo = postRepo,
         _scheduleRepo = scheduleRepo,
         _rulesRepo = rulesRepo,
         _conflictDetector = conflictDetector,
-        _calculator = calculator ?? const FairnessCalculator();
+        _calculator = calculator ?? const FairnessCalculator(),
+        _rotationPoolRepo = rotationPoolRepo;
+
+  Map<int, List<PoolTimeRange>> _activePoolPersonnel = {};
+  List<RotationPool> _pools = [];
+  Map<int, Map<int, int>> _poolSelectionCounts = {};
 
   @override
   Future<SchedulingResult> generateSchedule({
@@ -106,8 +127,17 @@ class SchedulingServiceImpl implements SchedulingService {
     final personnelIds = activePersonnel.map((p) => p.id!).toList();
     await _conflictDetector.preloadDaySchedules(date, personnelIds);
 
+    final poolRepo = _rotationPoolRepo;
+    if (poolRepo != null) {
+      _pools = await poolRepo.getEnabled();
+      _computeDailyPoolSelections(date, activePersonnel);
+    }
+
     final postsById = {for (final p in posts.where((p) => p.id != null)) p.id!: p};
-    final shifts = _generateShiftSlots(date, targetPosts);
+    final shifts = _generateShiftSlots(date, targetPosts,
+      saturdayBonusMultiplier: effectiveRules.saturdayBonusMultiplier,
+      sundayBonusMultiplier: effectiveRules.sundayBonusMultiplier,
+    );
     if (shifts.isEmpty) {
       sw.stop();
       return SchedulingResult(
@@ -315,6 +345,105 @@ class SchedulingServiceImpl implements SchedulingService {
   }
 
   @override
+  Future<AutoScheduleResult> autoSchedule({
+    required DateTime startDate,
+    required DateTime endDate,
+    required List<int> postIds,
+    SchedulingRulesOverrides? overrides,
+  }) async {
+    final sw = Stopwatch()..start();
+    final allWarnings = <String>[];
+    final dailySummaries = <DailyScheduleSummary>[];
+    var totalCount = 0;
+
+    var currentDate = DateTime(startDate.year, startDate.month, startDate.day);
+    final finalDate = DateTime(endDate.year, endDate.month, endDate.day);
+
+    while (!currentDate.isAfter(finalDate)) {
+      final dayResult = await generateSchedule(
+        date: currentDate,
+        postIds: postIds,
+        overrides: overrides,
+      );
+
+      dailySummaries.add(DailyScheduleSummary(
+        date: currentDate,
+        scheduleCount: dayResult.schedules.length,
+        levelUsed: dayResult.levelUsed,
+        warnings: dayResult.warnings,
+      ));
+
+      totalCount += dayResult.schedules.length;
+
+      if (dayResult.warnings.isNotEmpty) {
+        allWarnings.add('${_fmtDate(currentDate)}: ${dayResult.warnings.join('；')}');
+      }
+
+      if (dayResult.schedules.isNotEmpty) {
+        try {
+          await _scheduleRepo.createBatch(dayResult.schedules);
+        } catch (_) {}
+      }
+
+      _conflictDetector.clearDayCache(currentDate.subtract(const Duration(days: 2)));
+
+      currentDate = currentDate.add(const Duration(days: 1));
+    }
+
+    sw.stop();
+
+    return AutoScheduleResult(
+      dailySummaries: dailySummaries,
+      totalSchedules: totalCount,
+      warnings: allWarnings,
+      elapsedTime: sw.elapsed,
+    );
+  }
+
+  @override
+  Future<List<FairnessAlert>> getFairnessAlerts() async {
+    final rules = await _rulesRepo.get();
+    final effectiveRules = rules ?? SchedulingRules();
+    final threshold = effectiveRules.fairnessAlertThreshold;
+
+    final allPersonnel = await _personnelRepo.getAll();
+    final cutoff = DateTime.now().subtract(
+      Duration(days: effectiveRules.fairnessWindowDays),
+    );
+    final recentSchedules = await _scheduleRepo.getByDateRange(cutoff, DateTime.now());
+
+    final (:dayScores, :nightScores, :combinedScores) =
+        _calculator.calculateAllScores(
+      allPersonnel,
+      recentSchedules: recentSchedules,
+    );
+
+    final alerts = <FairnessAlert>[];
+    for (final person in allPersonnel) {
+      final id = person.id ?? 0;
+      final dayScore = dayScores[id] ?? 0.0;
+      final nightScore = nightScores[id] ?? 0.0;
+
+      if (dayScore > threshold || nightScore > threshold) {
+        alerts.add(FairnessAlert(
+          personnelId: id,
+          personnelName: person.name,
+          dayScore: dayScore,
+          nightScore: nightScore,
+          combinedScore: combinedScores[id] ?? 0.0,
+          threshold: threshold,
+        ));
+      }
+    }
+
+    return alerts;
+  }
+
+  String _fmtDate(DateTime dt) {
+    return '${dt.month}/${dt.day}';
+  }
+
+  @override
   Future<List<int>> getCandidatesForShift({
     required int postId,
     required DateTime startTime,
@@ -335,6 +464,8 @@ class SchedulingServiceImpl implements SchedulingService {
       requiredPersonnel: post.requiredPersonnel,
       isDayShift: startTime.hour >= 6 && endTime.hour <= 22,
       isRequired: post.isRequired,
+      saturdayBonusMultiplier: effectiveRules.saturdayBonusMultiplier,
+      sundayBonusMultiplier: effectiveRules.sundayBonusMultiplier,
     );
 
     final dayScores = <int, double>{};
@@ -478,6 +609,103 @@ class SchedulingServiceImpl implements SchedulingService {
     }
   }
 
+  @override
+  Future<Map<int, int>> getConsecutiveDaysMap({
+    required DateTime date,
+  }) async {
+    final activePersonnel = await _personnelRepo.getActive();
+    final lookbackStart = date.subtract(const Duration(days: 60));
+    final recentSchedules = await _scheduleRepo.getByDateRange(lookbackStart, date);
+
+    final result = <int, int>{};
+    for (final person in activePersonnel) {
+      result[person.id!] = _getConsecutiveDays(
+        person.id!,
+        date,
+        recentSchedules,
+      );
+    }
+    return result;
+  }
+
+  @override
+  Future<List<Personnel>> recommendSubstitutes({
+    required int scheduleId,
+    required int replacedPersonnelId,
+  }) async {
+    final schedule = await _scheduleRepo.getById(scheduleId);
+    if (schedule == null) return [];
+
+    final post = await _postRepo.getById(schedule.postId);
+    final activePersonnel = await _personnelRepo.getActive();
+    final rules = await _rulesRepo.get();
+    final effectiveRules = rules ?? SchedulingRules();
+
+    final historyStart = schedule.date.subtract(
+      Duration(days: effectiveRules.fairnessWindowDays),
+    );
+    final recentSchedules = await _scheduleRepo.getByDateRange(historyStart, schedule.date);
+
+    final dayScores = _calculator.calculateDayScores(
+      activePersonnel,
+      recentSchedules: recentSchedules,
+    );
+    final nightScores = _calculator.calculateNightScores(
+      activePersonnel,
+      recentSchedules: recentSchedules,
+    );
+
+    final candidates = <_Candidate>[];
+    for (final person in activePersonnel) {
+      if (person.id == replacedPersonnelId) continue;
+      if (schedule.personnelIds.contains(person.id)) continue;
+
+      if (!_canPersonnelWorkAtTime(person, schedule.startTime, schedule.endTime)) {
+        continue;
+      }
+
+      if (person.isNewRecruit && !_isRecruitReady(person, schedule.date)) {
+        continue;
+      }
+
+      if (post != null && !_matchesPostRequirements(person, post)) {
+        continue;
+      }
+
+      if (effectiveRules.avoidSameShiftNextDay &&
+          _conflictDetector.hasSameShiftYesterday(
+            personnelId: person.id!,
+            postId: schedule.postId,
+            date: schedule.date,
+            recentSchedules: recentSchedules,
+          )) {
+        continue;
+      }
+
+      if (effectiveRules.avoidOvernightToMorning &&
+          _conflictDetector.hasOvernightToMorningConflict(
+            personnelId: person.id!,
+            scheduleStart: schedule.startTime,
+            recentSchedules: recentSchedules,
+          )) {
+        continue;
+      }
+
+      final maxConsecutive = effectiveRules.maxConsecutiveDays;
+      final consecutiveDays = _getConsecutiveDays(person.id!, schedule.date, recentSchedules);
+      if (consecutiveDays >= maxConsecutive) continue;
+
+      final scores = schedule.isDayShift ? dayScores : nightScores;
+      final priority = scores[person.id] ?? 0.0;
+
+      candidates.add(_Candidate(personnel: person, priority: priority));
+    }
+
+    candidates.sort((a, b) => a.priority.compareTo(b.priority));
+
+    return candidates.take(5).map((c) => c.personnel).toList();
+  }
+
   SchedulingRules _applyOverrides(
     SchedulingRules base,
     SchedulingRulesOverrides? overrides,
@@ -500,19 +728,46 @@ class SchedulingServiceImpl implements SchedulingService {
           overrides.lunchBreakWeight ?? base.lunchBreakWeight,
       nightShiftWeight:
           overrides.nightShiftWeight ?? base.nightShiftWeight,
+      maxShiftsPerDay:
+          overrides.maxShiftsPerDay ?? base.maxShiftsPerDay,
+      maxConsecutiveDays:
+          overrides.maxConsecutiveDays ?? base.maxConsecutiveDays,
+      lunchStartTime:
+          overrides.lunchStartTime ?? base.lunchStartTime,
+      lunchEndTime:
+          overrides.lunchEndTime ?? base.lunchEndTime,
+      nightShiftStartTime:
+          overrides.nightShiftStartTime ?? base.nightShiftStartTime,
+      nightShiftEndTime:
+          overrides.nightShiftEndTime ?? base.nightShiftEndTime,
+      fairnessAlertThreshold:
+          overrides.fairnessAlertThreshold ?? base.fairnessAlertThreshold,
+      saturdayBonusMultiplier:
+          overrides.saturdayBonusMultiplier ?? base.saturdayBonusMultiplier,
+      sundayBonusMultiplier:
+          overrides.sundayBonusMultiplier ?? base.sundayBonusMultiplier,
     );
   }
 
-  List<_ShiftSlot> _generateShiftSlots(DateTime date, List<Post> posts) {
+  List<_ShiftSlot> _generateShiftSlots(DateTime date, List<Post> posts, {
+    required double saturdayBonusMultiplier,
+    required double sundayBonusMultiplier,
+  }) {
     final slots = <_ShiftSlot>[];
 
     for (final post in posts) {
       switch (post.shiftConfigMode) {
         case ShiftConfigMode.evenDistribution:
-          slots.addAll(_generateEvenSlots(date, post));
+          slots.addAll(_generateEvenSlots(date, post,
+            saturdayBonusMultiplier: saturdayBonusMultiplier,
+            sundayBonusMultiplier: sundayBonusMultiplier,
+          ));
           break;
         case ShiftConfigMode.custom:
-          slots.addAll(_generateCustomSlots(date, post));
+          slots.addAll(_generateCustomSlots(date, post,
+            saturdayBonusMultiplier: saturdayBonusMultiplier,
+            sundayBonusMultiplier: sundayBonusMultiplier,
+          ));
           break;
         case ShiftConfigMode.manual:
           break;
@@ -522,7 +777,10 @@ class SchedulingServiceImpl implements SchedulingService {
     return slots;
   }
 
-  List<_ShiftSlot> _generateEvenSlots(DateTime date, Post post) {
+  List<_ShiftSlot> _generateEvenSlots(DateTime date, Post post, {
+    required double saturdayBonusMultiplier,
+    required double sundayBonusMultiplier,
+  }) {
     final perDay = post.shiftsPerDay ?? 1;
     final durationMin = post.shiftDurationMinutes ?? 480;
 
@@ -541,12 +799,17 @@ class SchedulingServiceImpl implements SchedulingService {
         requiredPersonnel: post.requiredPersonnel,
         isDayShift: slotStart.hour >= 6 && slotEnd.hour <= 22,
         isRequired: post.isRequired,
+        saturdayBonusMultiplier: saturdayBonusMultiplier,
+        sundayBonusMultiplier: sundayBonusMultiplier,
       ));
     }
     return slots;
   }
 
-  List<_ShiftSlot> _generateCustomSlots(DateTime date, Post post) {
+  List<_ShiftSlot> _generateCustomSlots(DateTime date, Post post, {
+    required double saturdayBonusMultiplier,
+    required double sundayBonusMultiplier,
+  }) {
     return post.customShiftSlots.map((slot) {
       final startParts = slot.startTime.split(':');
       final endParts = slot.endTime.split(':');
@@ -571,6 +834,8 @@ class SchedulingServiceImpl implements SchedulingService {
         requiredPersonnel: slot.requiredPersonnel,
         isDayShift: startDt.hour >= 6 && endDt.hour <= 22,
         isRequired: post.isRequired,
+        saturdayBonusMultiplier: saturdayBonusMultiplier,
+        sundayBonusMultiplier: sundayBonusMultiplier,
       );
     }).toList();
   }
@@ -824,6 +1089,11 @@ class SchedulingServiceImpl implements SchedulingService {
             _hasOvernightToMorning(person, slot, recentSchedules)) {
           continue;
         }
+
+        final consecutiveDays = _getConsecutiveDays(person.id!, slot.date, recentSchedules);
+        if (consecutiveDays >= rules.maxConsecutiveDays) {
+          continue;
+        }
       }
 
       if (post != null && !_matchesPostRequirements(person, post)) {
@@ -831,7 +1101,8 @@ class SchedulingServiceImpl implements SchedulingService {
       }
 
       final scores = slot.isDayShift ? dayScores : nightScores;
-      final priority = (scores[person.id] ?? 0.0);
+      final poolAdjustment = _getPoolPriorityAdjustment(person.id!, slot.startTime, slot.endTime);
+      final priority = (scores[person.id] ?? 0.0) + poolAdjustment;
 
       candidates.add(_Candidate(personnel: person, priority: priority));
     }
@@ -982,6 +1253,83 @@ class SchedulingServiceImpl implements SchedulingService {
     DateTime point,
   ) {
     return !point.isBefore(rangeStart) && !point.isAfter(rangeEnd);
+  }
+
+  int _getConsecutiveDays(int personnelId, DateTime date, List<Schedule> recentSchedules) {
+    int count = 0;
+    var checkDate = date.subtract(const Duration(days: 1));
+
+    while (true) {
+      final hasSchedule = recentSchedules.any((s) =>
+          s.personnelIds.contains(personnelId) &&
+          s.date.year == checkDate.year &&
+          s.date.month == checkDate.month &&
+          s.date.day == checkDate.day);
+
+      if (!hasSchedule) break;
+
+      count++;
+      checkDate = checkDate.subtract(const Duration(days: 1));
+    }
+
+    return count;
+  }
+
+  void _computeDailyPoolSelections(DateTime date, List<Personnel> personnel) {
+    _activePoolPersonnel = {};
+    for (final pool in _pools) {
+      final poolId = pool.id;
+      if (poolId == null) continue;
+      if (pool.startDate != null && date.isBefore(pool.startDate!)) continue;
+      if (pool.endDate != null && date.isAfter(pool.endDate!)) continue;
+
+      final candidates = pool.personnelIds
+          .where((sid) => personnel.any((p) => p.id == sid))
+          .toList();
+      if (candidates.length < pool.dailyCount) continue;
+
+      candidates.sort((a, b) =>
+          (_poolSelectionCounts[poolId]?[a] ?? 0)
+              .compareTo(_poolSelectionCounts[poolId]?[b] ?? 0));
+
+      _poolSelectionCounts[poolId] ??= {};
+      final selected = candidates.take(pool.dailyCount).toList();
+      for (final sid in selected) {
+        _poolSelectionCounts[poolId]![sid] =
+            (_poolSelectionCounts[poolId]![sid] ?? 0) + 1;
+        _activePoolPersonnel[sid] = pool.timeRanges;
+      }
+    }
+  }
+
+  double _getPoolPriorityAdjustment(int personnelId, DateTime startTime, DateTime endTime) {
+    final poolRanges = _activePoolPersonnel[personnelId];
+    if (poolRanges == null) return 0.0;
+
+    final startMin = startTime.hour * 60 + startTime.minute;
+    final endMin = endTime.hour * 60 + endTime.minute;
+
+    for (final range in poolRanges) {
+      final rangeStart = _parseTimeString(range.startTime);
+      final rangeEnd = _parseTimeString(range.endTime);
+      if (_timeRangesOverlapMinutes(startMin, endMin, rangeStart, rangeEnd)) {
+        return -3.0;
+      }
+    }
+    return 0.0;
+  }
+
+  int _parseTimeString(String timeStr) {
+    final parts = timeStr.split(':');
+    final hour = int.tryParse(parts[0]) ?? 0;
+    final minute = int.tryParse(parts.length > 1 ? parts[1] : '0') ?? 0;
+    return hour * 60 + minute;
+  }
+
+  bool _timeRangesOverlapMinutes(int s1, int e1, int s2, int e2) {
+    if (e2 < s2) e2 += 24 * 60;
+    if (e1 < s1) e1 += 24 * 60;
+    return s1 < e2 && s2 < e1;
   }
 
   List<List<Personnel>> _getCandidateCombinations({
