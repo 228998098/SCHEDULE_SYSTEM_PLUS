@@ -1,37 +1,21 @@
 # Architecture Decisions
 
-## DEC-001: 选择 Clean Architecture 分层
-**日期**: 2026-05-10  
-**决定**: 采用 presentation / domain / data / core 四层 Clean Architecture  
-**原因**: 旧项目已验证该架构可行；domain 层保持纯 Dart 不依赖框架，方便测试和未来扩展  
-**影响**: 所有功能必须遵循依赖方向：presentation → domain ← data
+记录架构、技术选型和重大设计决策。
 
-## DEC-002: Repository 接口双实现预留
-**日期**: 2026-05-10  
-**决定**: Repository 接口定义在 domain 层，data 层实现 SQLite，未来可新增 HTTP 实现  
-**原因**: 当前只做桌面端 SQLite，但设计上不锁死，未来加 Web 服务端时数据层切换零成本  
-**影响**: 每个 Repository 都有 abstract 接口 + 一个 Impl
+## 决策记录
 
-## DEC-003: OLED Command Center 暗色主题
-**日期**: 2026-05-10  
-**决定**: 从浅色海军蓝改为纯黑 OLED 暗色主题（#0A0A0A 背景 + #00B4D8 青蓝霓虹）  
-**原因**: ui-ux-pro-max 推荐 + frontend-design 倾向于暗色数据面板，更符合「指挥中心」概念  
-**影响**: 所有后续页面和组件沿用此暗色体系
-
-## DEC-004: JetBrains Mono + IBM Plex Sans 字体
-**日期**: 2026-05-10  
-**决定**: 使用 google_fonts 包运行时加载 JetBrains Mono（标题/数据）+ IBM Plex Sans（正文）  
-**原因**: ui-ux-pro-max 推荐 Developer Mono 搭配；JetBrains Mono 等宽数字优于 Fira Code  
-**影响**: 首次运行需要网络下载字体（google_fonts 自动缓存）
-
-## DEC-005: 五层排班算法
-**日期**: 2026-05-10  
-**决定**: 排班引擎分五层递进：数据准备 → 固定分配 → 贪心填充 → 回溯冲突 → 极限兜底  
-**原因**: 保证「哨位必须填满」的硬约束在任何极端情况下都能满足  
-**影响**: 排班服务在 domain 层实现，纯业务逻辑，可独立测试
-
-## DEC-006: 多 Agent 并行 Phase 3
-**日期**: 2026-05-10  
-**决定**: Phase 3 UI 页面拆为 3 个独立子阶段（3a/3b/3c），可由 3 个 Agent 并行执行  
-**原因**: 3 个子阶段互相无文件依赖，可最大化并行效率  
-**影响**: 实现计划 Phase 3 标注为 3 并行
+| ID | 日期 | 决策 | 原因 | 替代方案 |
+|----|------|------|------|----------|
+| AD001 | 2026-05-10 | Clean Architecture 四层（presentation/domain/data/core） | 可测试性、依赖反转、Web 扩展预留 | 三层架构（UI/Logic/Data）— 不如 CA 清晰 |
+| AD002 | 2026-05-10 | Riverpod 2.x 状态管理 | 编译期安全、无 BuildContext 依赖、Provider 懒加载 | Bloc — 模板代码多；Provider — 运行时脆弱 |
+| AD003 | 2026-05-10 | go_router ShellRoute 导航 | 声明式路由、嵌套导航原生支持 | Navigator 2.0 直接使用 — 复杂 |
+| AD004 | 2026-05-10 | sqflite_common_ffi 替代 sqflite | Windows 桌面原生 SQLite，无 Flutter 引擎插件依赖 | sqflite — 仅移动端；drift — 太重 |
+| AD005 | 2026-05-10 | OLED 暗色主题（#0A0A0A 背景 + #00B4D8 青蓝霓虹 + #FFB800 琥珀） | 不同于设计文档的海军蓝方案，改为更现代、降低眼疲劳的暗色系 | 海军蓝浅色 — 设计文档原案，但桌面端更适合暗色 |
+| AD006 | 2026-05-10 | JetBrains Mono + IBM Plex Sans 字体 | 等宽数据显示 + 无衬线正文的最优组合，google_fonts 运行时加载 | Fira Code + Fira Sans — 设计文档原案，但 JetBrains Mono 中文兼容更好 |
+| AD007 | 2026-05-10 | 实体使用不可变类 + copyWith 模式 | Clean Architecture 最佳实践，状态可追踪 | Mutable 可变类 — 易产生副作用 |
+| AD008 | 2026-05-10 | toJson/fromJson 手动编写 | 避免 build_runner 依赖复杂化 Phase 1 | freezed + json_serializable — 代码生成更安全但增加依赖 |
+| AD009 | 2026-05-10 | 枚举用 Dart enum 而非 int 常量 | 编译期类型安全，switch 穷举检查 | int 常量 — 无类型保障 |
+| AD010 | 2026-05-10 | personnel_ids 用逗号分隔字符串存储（而非中间表 JOIN） | 简化 Schedule 模型的序列化，直接查询 String split | 纯多对多中间表 — 查询更灵活但序列化复杂 |
+| AD011 | 2026-05-10 | DatabaseHelper 为单例模式 | 全局唯一 SQLite 连接，避免多连接竞态 | 多实例 — 可能引发锁冲突 |
+| AD012 | 2026-05-10 | 工作树隔离开发（.worktrees/phase1-foundation） | 不影响主分支，Phase 完成后再合并 | 直接在 main 分支开发 — 无隔离保障 |
+| AD013 | 2026-05-10 | Phase 3 三子阶段可并行（3 Agent） | 3a/3b/3c 完全独立，互不阻塞，可并行加速 | 顺序执行 — 更简单但慢 |
