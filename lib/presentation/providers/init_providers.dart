@@ -4,18 +4,22 @@ import '../../data/repositories/personnel_repository_impl.dart';
 import '../../data/repositories/post_repository_impl.dart';
 import '../../data/repositories/schedule_repository_impl.dart';
 import '../../data/repositories/rules_repository_impl.dart';
+import '../../data/repositories/rotation_pool_repository_impl.dart';
 import '../../data/repositories/today_duty_repository_impl.dart';
 import '../../data/repositories/statistics_repository_impl.dart';
 import '../../data/repositories/import_export_repository_impl.dart';
 import '../../data/repositories/backup_repository_impl.dart';
+import '../../data/repositories/custom_status_template_repository_impl.dart';
 import '../../domain/repositories/personnel_repository.dart';
 import '../../domain/repositories/post_repository.dart';
 import '../../domain/repositories/schedule_repository.dart';
 import '../../domain/repositories/rules_repository.dart';
+import '../../domain/repositories/rotation_pool_repository.dart';
 import '../../domain/repositories/today_duty_repository.dart';
 import '../../domain/repositories/statistics_repository.dart';
 import '../../domain/repositories/import_export_repository.dart';
 import '../../domain/repositories/backup_repository.dart';
+import '../../domain/repositories/custom_status_template_repository.dart';
 import '../../domain/services/scheduling_service.dart';
 import '../../domain/services/conflict_detector.dart';
 import '../../data/services/scheduling_service_impl.dart';
@@ -56,8 +60,7 @@ final statisticsRepositoryProvider = Provider<StatisticsRepository>((ref) {
 });
 
 final importExportRepositoryProvider = Provider<ImportExportRepository>((ref) {
-  final db = ref.watch(databaseHelperProvider);
-  return ImportExportRepositoryImpl(db);
+  return ImportExportRepositoryImpl();
 });
 
 final backupRepositoryProvider = Provider<BackupRepository>((ref) {
@@ -65,10 +68,20 @@ final backupRepositoryProvider = Provider<BackupRepository>((ref) {
   return BackupRepositoryImpl(db);
 });
 
+final customStatusTemplateRepositoryProvider = Provider<CustomStatusTemplateRepository>((ref) {
+  final db = ref.watch(databaseHelperProvider);
+  return CustomStatusTemplateRepositoryImpl(db);
+});
+
 final conflictDetectorProvider = Provider<ConflictDetector>((ref) {
   return ConflictDetectorImpl(
     scheduleRepo: ref.watch(scheduleRepositoryProvider),
   );
+});
+
+final rotationPoolRepositoryProvider = Provider<RotationPoolRepository>((ref) {
+  final db = ref.watch(databaseHelperProvider);
+  return RotationPoolRepositoryImpl(db);
 });
 
 final schedulingServiceProvider = Provider<SchedulingService>((ref) {
@@ -78,5 +91,6 @@ final schedulingServiceProvider = Provider<SchedulingService>((ref) {
     scheduleRepo: ref.watch(scheduleRepositoryProvider),
     rulesRepo: ref.watch(rulesRepositoryProvider),
     conflictDetector: ref.watch(conflictDetectorProvider),
+    rotationPoolRepo: ref.watch(rotationPoolRepositoryProvider),
   );
 });

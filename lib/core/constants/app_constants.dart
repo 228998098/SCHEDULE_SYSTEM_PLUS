@@ -22,5 +22,5 @@ class AppConstants {
   static const Duration animationCounter = Duration(milliseconds: 600);
 
   static const String dbFileName = 'schedule_system.db';
-  static const int dbVersion = 1;
+  static const int dbVersion = 4;
 }

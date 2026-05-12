@@ -25,6 +25,7 @@ class _AppNavigationBarState extends State<AppNavigationBar>
     _NavItem(path: '/scheduling', label: '排班管理', icon: Icons.schedule_rounded),
     _NavItem(path: '/personnel', label: '人员管理', icon: Icons.people_outline_rounded),
     _NavItem(path: '/posts', label: '哨位管理', icon: Icons.security_rounded),
+    _NavItem(path: '/rotation-pool', label: '轮换池', icon: Icons.repeat_rounded),
     _NavItem(path: '/statistics', label: '统计分析', icon: Icons.bar_chart_rounded),
     _NavItem(path: '/settings', label: '系统设置', icon: Icons.settings_rounded),
   ];
